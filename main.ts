@@ -1,3 +1,5 @@
+// 🧢 🐎 🤖 🏎️ 🍎 📺 🔨 🛹 🏆 🏀 🎹 🎧
+
 window.requestAnimationFrame(gameLoop)
 window.addEventListener("keydown", handleKeydown)
 window.addEventListener("mousemove", handleMouseMove)
@@ -119,6 +121,7 @@ const barX = centerX - barWidth  / 2 + xOffset
 const barY = centerY - barHeight / 2 + yOffset
 
 const winThreshold = 10_000
+// const winThreshold = 1_300 // For testing
 
 function drawBar(ctx : Ctx){
   ctx.strokeRect(barX, barY, barWidth, barHeight)
@@ -157,7 +160,6 @@ class GamePlayScene extends Scene {
   buyTransaction: boolean
   itemsButtonHovered : boolean
 
-
   constructor(levelData : LevelData, playerData : PlayerData, indicatorState : IndicatorState, buyTransaction : boolean,
               timeElapsed : number, itemsButtonHovered : boolean){
     super()
@@ -181,7 +183,7 @@ class GamePlayScene extends Scene {
           // "O quê?? Esse item vale muito mais do que isso!"
           // TODO: Slowly revealing Text
           // TODO: Character portrait
-          drawSpeechText(ctx, this.indicatorOnGoal() ? "Errou!" : "Acertou")
+          drawSpeechText(ctx, this.indicatorOnGoal() ? "Acertou!" : "Errou!")
           break
       case "moving": break
     }
@@ -193,7 +195,14 @@ class GamePlayScene extends Scene {
 
   indicatorOnGoal(){
     const pos = this.indicatorPosition()
-    return pos < this.levelData.goalMin || pos > this.levelData.goalMax
+    return pos >= this.levelData.goalMin && pos <= this.levelData.goalMax
+  }
+
+  negotiationGain(): number {
+    if (!this.indicatorOnGoal()) return 0
+    const value = Math.floor(this.levelData.fullPrice * this.indicatorPosition())
+    // "Buy" transactions cost money while "Sell" transactions make money
+    return this.buyTransaction ? -value : value
   }
 
   update(dt : number, input : Input) : Scene {
@@ -201,25 +210,39 @@ class GamePlayScene extends Scene {
       const pos = this.indicatorPosition()
       switch (this.indicatorState.state) {
         case "moving":
-          return new GamePlayScene(this.levelData, this.playerData, { state: "stopped", pos: pos },
-                                   this.buyTransaction, 0, isHoveringItemsButton(input.mouse))
+          return new GamePlayScene(
+              this.levelData,
+              { currency: this.playerData.currency + this.negotiationGain(),
+                inventory: this.buyTransaction ?
+                    [...this.playerData.inventory, this.levelData]
+                  : this.playerData.inventory.filter((x : LevelData) => x.negotiatedObject != this.levelData.negotiatedObject)
+              },
+              { state: "stopped", pos: pos },
+              this.buyTransaction,
+              0,
+              isHoveringItemsButton(input.mouse)
+          )
+
         case "stopped":
-          if (this.indicatorOnGoal()) {
+          if (!this.indicatorOnGoal())
+            // TODO: Lives?
             return new GamePlayScene(this.levelData, this.playerData, { state: "moving" },
                                      this.buyTransaction, 0, isHoveringItemsButton(input.mouse))
-          }
 
-          return new ChoosePurchase(this.playerData)
+          return this.playerData.currency >= winThreshold ?
+                new YouWon(this.playerData)
+              : new ChoosePurchase(this.playerData)
       }
     }
 
     if (input.mouseClick && isHoveringItemsButton(input.mouse)){
-      new BoughtItems(this.playerData)
+      return new BoughtItems(this.playerData)
     }
 
     return new GamePlayScene(this.levelData, this.playerData, this.indicatorState,
                              this.buyTransaction, this.timeElapsed + dt,
                              isHoveringItemsButton(input.mouse))
+
   }
 }
 
@@ -235,7 +258,7 @@ class BoughtItems extends Scene {
     drawSpeechText(ctx, "Items aqui: " + "".concat(...this.playerData.inventory.map((x : LevelData) => x.negotiatedObject)))
   }
   update(_ : number, input : Input): Scene {
-    const placeHolderScene = new GamePlayScene(defaultLevel, this.playerData, { state: "moving" }, true, 0, isHoveringItemsButton(input.mouse))
+    const placeHolderScene = new GamePlayScene(defaultLevel, this.playerData, { state: "moving" }, false, 0, isHoveringItemsButton(input.mouse))
     return input.spaceBarEvent ? placeHolderScene : this 
   }
 }
@@ -275,41 +298,6 @@ class ChoosePurchase extends Scene {
 }
 
 /*
-class IndicatorStopped extends Scene {
-  levelData : LevelData
-  playerData : PlayerData
-  buyTransaction : boolean // If false then it's a sale
-
-  indicatorPos : number // Between 0 and 1
-  indicatorStopSuccess : boolean
-  itemsButtonHovered : boolean
-
-  constructor(levelData : LevelData, playerData : PlayerData, buyTransaction : boolean,
-              indicatorPos : number, indicatorStopSuccess : boolean, itemsButtonHovered : boolean){
-    super()
-    this.levelData = levelData
-    this.playerData = playerData
-    this.buyTransaction = buyTransaction
-    this.indicatorPos = indicatorPos
-    this.indicatorStopSuccess = indicatorStopSuccess
-    this.itemsButtonHovered = itemsButtonHovered
-  }
-
-  negotiationGain(): number {
-    if (!this.indicatorStopSuccess) return 0
-    const value = Math.floor(this.levelData.fullPrice * this.indicatorPos)
-    // "Buy" transactions cost money while "Sell" transactions make money
-    return this.buyTransaction ? -value : value
-  }
-
-  draw(ctx : Ctx){
-    drawLevelData(ctx, this.levelData)
-    drawCurrency(ctx, this.playerData.currency + this.negotiationGain())
-    drawIndicator(ctx, this.indicatorPos)
-    drawItemsButton(ctx, this.itemsButtonHovered)
-    drawSpeechText(ctx, this.indicatorStopSuccess ? "Acertou!" : "Errou" )
-  }
-
   update(_ : number, input : Input) : Scene {
     if (!input.spaceBarEvent) return this
     if (!this.indicatorStopSuccess)
