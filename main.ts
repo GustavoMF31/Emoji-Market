@@ -1,9 +1,12 @@
-window.requestAnimationFrame(gameLoop);
+window.requestAnimationFrame(gameLoop)
 window.addEventListener("keydown", handleKeydown)
+window.addEventListener("mousemove", handleMouseMove)
+window.addEventListener("click", handleMouseClick)
 
 interface LevelData {
   indicatorSpeed : number
   negotiatedObject : string
+  fullPrice : number
 
   // Between zero and one, representing a point in the bar
   goalMin : number
@@ -15,13 +18,19 @@ interface PlayerData {
   inventory : LevelData[]
 }
 
+interface Input {
+  spaceBarEvent : boolean
+  mouse : { x : number, y : number } | null
+  mouseClick : boolean
+}
+
 // Mathematically correct mod function
 // (Unlike %)
 function mod(n : number, m : number) {
-  return ((n % m) + m) % m;
+  return ((n % m) + m) % m
 }
 
-// Draws he indicator triangle
+// Draws the indicator triangle
 function drawIndicator(ctx : Ctx, pos : number) : void {
   const size = 100
   const centerX = pos * barWidth + barX
@@ -65,14 +74,40 @@ function drawLevelData(ctx : Ctx, levelData : LevelData): void {
   drawNegotitatedObject(ctx, levelData.negotiatedObject)
 }
 
-function drawSpeechText(ctx : Ctx, text : string) : void{
-  ctx.font = '48px serif' // TODO: Better font and stuff
+function drawSpeechText(ctx : Ctx, text : string) : void {
+  ctx.font = '48px serif'
   ctx.fillStyle = rgbStyle(0, 0, 0)
   ctx.fillText(text, 10, 600)
 }
 
+function drawCurrency(ctx : Ctx, x : number) : void {
+  ctx.font = '30px serif'
+  ctx.fillStyle = rgbStyle(0, 0, 0)
+  ctx.fillText(x.toString() + " 🪙", 20, 20)
+}
+
+const itemsButtonX = 960
+const itemsButtonY = 20
+const itemsButtonHeight = 20
+const itemsButtonWidth = 100
+
+function drawItemsButton(ctx : Ctx, hovered : boolean) : void {
+  ctx.strokeRect(itemsButtonX, itemsButtonY, itemsButtonWidth, itemsButtonHeight)
+  ctx.font = '36px serif'
+  ctx.fillStyle = hovered ? rgbStyle(255, 0, 0) : rgbStyle(0, 0, 0)
+  // ctx.fillStyle = rgbStyle(255, 0, 0)
+  ctx.fillText("Items", itemsButtonX + itemsButtonWidth / 5, itemsButtonY + itemsButtonHeight)
+}
+
+function isHoveringItemsButton(pos : { x : number, y : number} | null ): boolean {
+  if (pos == null) return false
+
+  return pos.x >= itemsButtonX && pos.x <= itemsButtonX + itemsButtonWidth 
+      && pos.y >= itemsButtonY && pos.y <= itemsButtonY + itemsButtonHeight
+}
+
 const gameWidth = 1080
-const gameHeight = 720
+const gameHeight = 600
 const centerX = gameWidth / 2
 const centerY = gameHeight / 2
 
@@ -83,6 +118,8 @@ const yOffset = 100
 const barX = centerX - barWidth  / 2 + xOffset
 const barY = centerY - barHeight / 2 + yOffset
 
+const winThreshold = 10_000
+
 function drawBar(ctx : Ctx){
   ctx.strokeRect(barX, barY, barWidth, barHeight)
 }
@@ -91,101 +128,217 @@ type Ctx = CanvasRenderingContext2D
 
 abstract class Scene {
   abstract draw(ctx : Ctx) : void
-  abstract update(dt : number, spaceBarEvent : boolean) : Scene
+  abstract update(dt : number, input : Input) : Scene
 }
 
-class IndicatorMoving extends Scene {
-  timeElapsed: number;
-  levelData: LevelData;
+type IndicatorMoving = {
+  state: "moving"
+}
 
-  constructor(timeElapsed : number, levelData : LevelData){
+type IndicatorStopped = {
+  state: "stopped"
+  pos: number
+}
+
+type IndicatorState = IndicatorMoving | IndicatorStopped
+
+function getIndicatorPosition(s : IndicatorState, speed : number , time : number): number {
+  switch (s.state) {
+    case "stopped": return s.pos
+    case "moving": return indicatorPosition(speed, time)
+  }
+}
+
+class GamePlayScene extends Scene {
+  levelData: LevelData
+  playerData: PlayerData
+  indicatorState: IndicatorState
+  timeElapsed: number
+  buyTransaction: boolean
+  itemsButtonHovered : boolean
+
+
+  constructor(levelData : LevelData, playerData : PlayerData, indicatorState : IndicatorState, buyTransaction : boolean,
+              timeElapsed : number, itemsButtonHovered : boolean){
     super()
-    this.timeElapsed = timeElapsed // In milliseconds
     this.levelData = levelData
+    this.playerData = playerData
+    this.indicatorState = indicatorState
+    this.buyTransaction = buyTransaction
+    this.timeElapsed = timeElapsed // In milliseconds
+    this.itemsButtonHovered = itemsButtonHovered // In milliseconds
   } 
 
   draw(ctx : Ctx){
     drawLevelData(ctx, this.levelData)
+    drawCurrency(ctx, this.playerData.currency)
+    drawItemsButton(ctx, this.itemsButtonHovered)
 
-    const indicatorPos = indicatorPosition(this.levelData.indicatorSpeed, this.timeElapsed)
-    drawIndicator(ctx, indicatorPos);
+    const indicatorPos = getIndicatorPosition(this.indicatorState, this.levelData.indicatorSpeed, this.timeElapsed)
+    drawIndicator(ctx, indicatorPos)
+    switch (this.indicatorState.state){
+      case "stopped":
+          // "O quê?? Esse item vale muito mais do que isso!"
+          // TODO: Slowly revealing Text
+          // TODO: Character portrait
+          drawSpeechText(ctx, this.indicatorOnGoal() ? "Errou!" : "Acertou")
+          break
+      case "moving": break
+    }
   }
 
-  update(dt : number, spaceBarEvent : boolean){
-    if (spaceBarEvent){
-      const indicatorPos : number = indicatorPosition(this.levelData.indicatorSpeed, this.timeElapsed)
-      const missed : boolean = indicatorPos < this.levelData.goalMin || indicatorPos > this.levelData.goalMax
-      return new IndicatorStopped(this.levelData, indicatorPos, !missed)
+  indicatorPosition(){
+    return getIndicatorPosition(this.indicatorState, this.levelData.indicatorSpeed, this.timeElapsed)
+  }
+
+  indicatorOnGoal(){
+    const pos = this.indicatorPosition()
+    return pos < this.levelData.goalMin || pos > this.levelData.goalMax
+  }
+
+  update(dt : number, input : Input) : Scene {
+    if (input.spaceBarEvent){
+      const pos = this.indicatorPosition()
+      switch (this.indicatorState.state) {
+        case "moving":
+          return new GamePlayScene(this.levelData, this.playerData, { state: "stopped", pos: pos },
+                                   this.buyTransaction, 0, isHoveringItemsButton(input.mouse))
+        case "stopped":
+          if (this.indicatorOnGoal()) {
+            return new GamePlayScene(this.levelData, this.playerData, { state: "moving" },
+                                     this.buyTransaction, 0, isHoveringItemsButton(input.mouse))
+          }
+
+          return new ChoosePurchase(this.playerData)
+      }
     }
 
-    return new IndicatorMoving(this.timeElapsed + dt, this.levelData)
+    if (input.mouseClick && isHoveringItemsButton(input.mouse)){
+      new BoughtItems(this.playerData)
+    }
+
+    return new GamePlayScene(this.levelData, this.playerData, this.indicatorState,
+                             this.buyTransaction, this.timeElapsed + dt,
+                             isHoveringItemsButton(input.mouse))
   }
 }
 
-/*
-enum StopReason {
-  TooLittle,
-  Success,
-  TooMuch
-}
+class BoughtItems extends Scene {
+  playerData : PlayerData
 
-function isSuccess(x : StopReason): boolean {
-  switch (x) {
-    case StopReason.Success: return true
-    default: return false
-  } 
+  constructor(playerData : PlayerData){
+    super()
+    this.playerData = playerData
+  }
+
+  draw(ctx : Ctx){
+    drawSpeechText(ctx, "Items aqui: " + "".concat(...this.playerData.inventory.map((x : LevelData) => x.negotiatedObject)))
+  }
+  update(_ : number, input : Input): Scene {
+    const placeHolderScene = new GamePlayScene(defaultLevel, this.playerData, { state: "moving" }, true, 0, isHoveringItemsButton(input.mouse))
+    return input.spaceBarEvent ? placeHolderScene : this 
+  }
 }
-*/
 
 class StartMenu extends Scene {
   playerData : PlayerData
 
   constructor(playerData : PlayerData){
+    super()
     this.playerData = playerData
   }
 
   draw(ctx : Ctx){
     drawSpeechText(ctx, "Start Menu")
   }
-  update(_ : number, spaceBarEvent : boolean): Scene{
-    return spaceBarEvent ? new ChoosePurchase() : this 
+  update(_ : number, input : Input): Scene {
+    return input.spaceBarEvent ? new ChoosePurchase(this.playerData) : this 
   }
 }
 
 class ChoosePurchase extends Scene {
+  playerData : PlayerData
+
+  constructor(playerData : PlayerData){
+    super()
+    this.playerData = playerData
+  }
+
   draw(ctx : Ctx){
     drawSpeechText(ctx, "Choose purchase")
   }
-  update(_ : number, spaceBarEvent : boolean){
-    return spaceBarEvent ? new IndicatorMoving(0, defaultLevel) : this 
+  update(_ : number, input : Input){
+    return input.spaceBarEvent ?
+        new GamePlayScene(defaultLevel, this.playerData, { state: "moving" }, true, 0, isHoveringItemsButton(input.mouse))
+      : this 
   }
 }
 
+/*
 class IndicatorStopped extends Scene {
   levelData : LevelData
-  indicatorPos : number; // Between 0 and 1
-  indicatorStopSuccess : boolean
+  playerData : PlayerData
+  buyTransaction : boolean // If false then it's a sale
 
-  constructor(levelData : LevelData, indicatorPos : number, indicatorStopSuccess : boolean){
+  indicatorPos : number // Between 0 and 1
+  indicatorStopSuccess : boolean
+  itemsButtonHovered : boolean
+
+  constructor(levelData : LevelData, playerData : PlayerData, buyTransaction : boolean,
+              indicatorPos : number, indicatorStopSuccess : boolean, itemsButtonHovered : boolean){
     super()
     this.levelData = levelData
+    this.playerData = playerData
+    this.buyTransaction = buyTransaction
     this.indicatorPos = indicatorPos
     this.indicatorStopSuccess = indicatorStopSuccess
+    this.itemsButtonHovered = itemsButtonHovered
+  }
+
+  negotiationGain(): number {
+    if (!this.indicatorStopSuccess) return 0
+    const value = Math.floor(this.levelData.fullPrice * this.indicatorPos)
+    // "Buy" transactions cost money while "Sell" transactions make money
+    return this.buyTransaction ? -value : value
   }
 
   draw(ctx : Ctx){
     drawLevelData(ctx, this.levelData)
+    drawCurrency(ctx, this.playerData.currency + this.negotiationGain())
     drawIndicator(ctx, this.indicatorPos)
-
-    // "O quê?? Esse item vale muito mais do que isso!"
+    drawItemsButton(ctx, this.itemsButtonHovered)
     drawSpeechText(ctx, this.indicatorStopSuccess ? "Acertou!" : "Errou" )
   }
-  update(_ : number, spaceBarEvent : boolean){
-    if (!spaceBarEvent) return this
-    return this.indicatorStopSuccess ?
-        new ChoosePurchase()
-      : new IndicatorMoving(0, this.levelData)
+
+  update(_ : number, input : Input) : Scene {
+    if (!input.spaceBarEvent) return this
+    if (!this.indicatorStopSuccess)
+        return new IndicatorMoving(this.levelData, this.playerData, this.buyTransaction, 0, false)
+
+    const newBalance = this.playerData.currency + this.negotiationGain()
+
+    return newBalance < winThreshold ?
+        new ChoosePurchase({
+          currency : newBalance,
+          inventory : [...this.playerData.inventory, this.levelData],
+        })
+      : new YouWon(this.playerData)
   }
+}
+*/
+
+class YouWon extends Scene {
+  playerData : PlayerData
+
+  constructor(playerData : PlayerData){
+    super()
+    this.playerData = playerData
+  }
+
+  draw(ctx : Ctx){
+    drawSpeechText(ctx, "Ganhou! " + this.playerData.currency + " ")
+  }
+  update(){ return this }
 }
 
 function rgbStyle(r : number, g : number, b : number){
@@ -198,21 +351,27 @@ function indicatorPosition(indicatorSpeed : number, now : number) : number {
   return Math.abs((mod(indicatorSpeed * (now / 1000) - 1, 2) - 1))
 }
 
-let lastTime = Date.now(); // In milliseconds
+let canvas : HTMLCanvasElement | null = null
+
+let lastTime = Date.now() // In milliseconds
 let spaceBarEvent = false
-const defaultLevel = {
+let mouse : { x : number, y : number} | null = null
+let mouseClick : boolean = false
+
+const defaultLevel : LevelData = {
   indicatorSpeed: 1,
   negotiatedObject: "💎",
+  fullPrice: 200,
   goalMin: 0.5,
   goalMax: 0.8,
 }
-let scene : Scene = new StartMenu()
+let scene : Scene = new StartMenu({ currency: 1000, inventory: []})
 function gameLoop(){
   const now = Date.now()
   const dt = now - lastTime
   lastTime = now
 
-  const canvas = <HTMLCanvasElement> document.getElementById("main-canvas")
+  canvas = canvas || <HTMLCanvasElement> document.getElementById("main-canvas")
 
   // If getting the context fails, just crash
   const ctx : CanvasRenderingContext2D = canvas.getContext('2d')!
@@ -220,8 +379,13 @@ function gameLoop(){
   // Clear the canvas
   ctx.clearRect(0, 0, canvas.width, canvas.height)
   // Draw the new scene
-  const newScene = scene.update(dt, spaceBarEvent)
+  const newScene = scene.update(dt, {
+      spaceBarEvent: spaceBarEvent,
+      mouse: mouse,
+      mouseClick: mouseClick,
+  })
   spaceBarEvent = false
+  mouseClick = false
 
   newScene.draw(ctx)
   scene = newScene
@@ -232,4 +396,21 @@ function gameLoop(){
 function handleKeydown(event : KeyboardEvent){
   if (event.key != " ") return
   spaceBarEvent = true
+}
+
+function handleMouseMove(event : MouseEvent){
+  if (canvas == null){
+    mouse = null 
+    return
+  }
+
+  const rect = canvas.getBoundingClientRect()
+  mouse = {
+    x: event.clientX - rect.left,
+    y: event.clientY - rect.top,
+  }
+}
+
+function handleMouseClick(_ : MouseEvent){
+  mouseClick = true
 }
