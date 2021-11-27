@@ -40,6 +40,7 @@ abstract class Scene {
 
 type IndicatorMoving = {
   state: "moving"
+  timeElapsed : number
 }
 
 type IndicatorStopped = {
@@ -68,6 +69,15 @@ function randomElementSafe<T>(xs : T[]): T | null {
   return randomElement(xs)
 }
 
+function drawIndicatorShape(ctx : Ctx, x : number, y : number, size : number): void {
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.lineTo(x + size, y)
+  ctx.lineTo(x + size / 2, y + size / 2)
+  ctx.fillStyle = rgbStyle(200, 0, 0)
+  ctx.fill()
+}
+
 // Draws the indicator triangle
 function drawIndicator(ctx : Ctx, pos : number) : void {
   const size = 100
@@ -75,12 +85,7 @@ function drawIndicator(ctx : Ctx, pos : number) : void {
   const x = centerX - size / 2
   const y = bar.y - size/2
 
-  ctx.beginPath()
-  ctx.moveTo(x, y)
-  ctx.lineTo(x + size, y)
-  ctx.lineTo(x + size / 2, y + size / 2)
-  ctx.fillStyle = rgbStyle(200, 0, 0)
-  ctx.fill()
+  drawIndicatorShape(ctx, x, y, size)
 }
 
 // Draws the lines representing where the player should stop
@@ -213,37 +218,52 @@ function drawBar(ctx : Ctx){
   drawRect(ctx, bar)
 }
 
-function getIndicatorPosition(s : IndicatorState, speed : number , time : number): number {
+function getIndicatorPosition(s : IndicatorState, speed : number): number {
   switch (s.state) {
     case "stopped": return s.pos
-    case "moving": return indicatorPosition(speed, time)
+    case "moving": return indicatorPosition(speed, s.timeElapsed)
   }
+}
+
+function gamePlaySceneFor(level : LevelData, player : PlayerData, buyTransaction : boolean): GamePlayScene {
+  return new GamePlayScene(level, player, { state: "moving", timeElapsed: 0}, buyTransaction, 3)
+}
+
+function drawLives(ctx : Ctx, lives : number): void {
+  const size = 50
+  rangeUpTo(lives-1).map((i) =>
+    drawIndicatorShape(ctx, bar.x + i * (size + 10), bar.y + bar.height + 40, size)
+  )
+}
+
+function removeFromInventory(level : LevelData, inventory : LevelData[]): LevelData[] {
+  return inventory.filter((x : LevelData) => x.negotiatedObject != level.negotiatedObject)
 }
 
 class GamePlayScene extends Scene {
   levelData: LevelData
   playerData: PlayerData
+  livesLeft: number
   indicatorState: IndicatorState
-  timeElapsed: number
   buyTransaction: boolean
 
-  constructor(levelData : LevelData, playerData : PlayerData, indicatorState : IndicatorState, buyTransaction : boolean,
-              timeElapsed : number = 0){
+  constructor(levelData : LevelData, playerData : PlayerData, indicatorState : IndicatorState,
+              buyTransaction : boolean, livesLeft : number) {
     super()
     this.levelData = levelData
     this.playerData = playerData
     this.indicatorState = indicatorState
     this.buyTransaction = buyTransaction
-    this.timeElapsed = timeElapsed // In milliseconds
+    this.livesLeft = livesLeft
   } 
 
-  // TODO: Display indicators that show how much money each point in the bar represents
   draw(ctx : Ctx, mouse : MousePos){
     drawLevelData(ctx, this.levelData, this.buyTransaction)
     drawCurrency(ctx, this.playerData.currency)
     drawButton(ctx, itemsButton, mouse)
+    drawLives(ctx, this.livesLeft)
 
-    const indicatorPos = getIndicatorPosition(this.indicatorState, this.levelData.indicatorSpeed, this.timeElapsed)
+    const indicatorPos = getIndicatorPosition(this.indicatorState, this.levelData.indicatorSpeed)
     drawIndicator(ctx, indicatorPos)
     switch (this.indicatorState.state){
       case "stopped":
@@ -256,7 +276,7 @@ class GamePlayScene extends Scene {
   }
 
   indicatorPosition(){
-    return getIndicatorPosition(this.indicatorState, this.levelData.indicatorSpeed, this.timeElapsed)
+    return getIndicatorPosition(this.indicatorState, this.levelData.indicatorSpeed)
   }
 
   indicatorOnGoal(){
@@ -279,7 +299,7 @@ class GamePlayScene extends Scene {
 
           const inventoryWithItem = this.buyTransaction ?
               [...this.playerData.inventory, this.levelData]
-            : this.playerData.inventory.filter((x : LevelData) => x.negotiatedObject != this.levelData.negotiatedObject)
+            : removeFromInventory(this.levelData, this.playerData.inventory)
 
           // Only give the player the item if the negotiation worked out
           const newInventory : LevelData[] = this.indicatorOnGoal() ? inventoryWithItem : this.playerData.inventory
@@ -290,21 +310,30 @@ class GamePlayScene extends Scene {
               },
               { state: "stopped", pos: pos },
               this.buyTransaction,
+              this.livesLeft,
           )
 
         case "stopped":
-          if (!this.indicatorOnGoal())
-            // TODO: Lives?
-            return new GamePlayScene(this.levelData, this.playerData, { state: "moving" },
-                                     this.buyTransaction)
+          if (!this.indicatorOnGoal()){
+            const newLives = this.livesLeft-1
+            console.log(newLives)
+
+            if (newLives <= 0) return this.buyTransaction ?
+                randomChoosePurchaseScene(this.playerData)
+              : randomChoosePurchaseScene({
+                currency: this.playerData.currency,
+                inventory: removeFromInventory(this.levelData, this.playerData.inventory)
+              })
+
+            return new GamePlayScene(this.levelData, this.playerData, { state: "moving", timeElapsed: 0},
+                                     this.buyTransaction, newLives)
+          }
 
           if (this.playerData.currency >= winThreshold) return new YouWon(this.playerData)
 
-          // TODO: Check this logic after fixing duplicate items
           gameItems.sort((x, y) => x.fullPrice - y.fullPrice)
           // Assumes gameItems is not empty
           const cheapestItemInTheMarket = gameItems[0]
-          console.log(cheapestItemInTheMarket)
 
           // A bit hacky. Better logic would require checking exactly how much the item can be bought for in the negotiation,
           // and also checking the player's balance whenever a purchase is made
@@ -320,9 +349,16 @@ class GamePlayScene extends Scene {
       return new BoughtItems(this.playerData, this)
     }
 
-    return new GamePlayScene(this.levelData, this.playerData, this.indicatorState,
-                             this.buyTransaction, this.timeElapsed + dt)
+    return new GamePlayScene(this.levelData, this.playerData, incrementTime(dt, this.indicatorState),
+                             this.buyTransaction, this.livesLeft)
 
+  }
+}
+
+function incrementTime(dt : number, s : IndicatorState): IndicatorState {
+  switch (s.state){
+    case "stopped": return s
+    case "moving": return { state : "moving", timeElapsed: s.timeElapsed + dt }
   }
 }
 
@@ -361,7 +397,6 @@ function drawLevelButton(ctx : Ctx, b : InventoryButton, mouse : MousePos): void
   drawCenteredText(ctx, b.rect, b.level.fullPrice + coin, Math.floor(priceFontProportion * buttonSize), [0, 0.2])
 }
 
-// TODO: Better button highlighting
 function drawButton(ctx : Ctx, b : Button, mouse : MousePos) : void {
   drawHoverableRect(ctx, b.rect, mouse)
   drawCenteredText(ctx, b.rect, b.text, 36)
@@ -381,7 +416,7 @@ function inventoryButtons(levels : LevelData[]): InventoryButton[] {
       level: item,
       rect: {
         x: x,
-        y: y,
+        y: y + 60,
         width: buttonSize,
         height: buttonSize,
       }
@@ -429,10 +464,10 @@ class BoughtItems extends Scene {
   }
 
   // TODO: Think about a max item limit
-  // TODO: Make sure the player can't get two of the same item
   // TODO: Informative message when the inventory is empty
   // TODO: Include a helpful message that informing about how clicking in an inventory item
   // makes you sell it
+  // TODO: The "go back" button ends up on top of the sixth item
   draw(ctx : Ctx, mouse : MousePos){
     const buttons = inventoryButtons(this.playerData.inventory)
     // Draw the inventory items
@@ -447,7 +482,7 @@ class BoughtItems extends Scene {
     if (isHoveringRect(goBackButton.rect, mouse)) return this.previous
     const clicked = head(buttons.filter(x => isHoveringRect(x.rect, mouse)))
     if (clicked == null) return this
-    return new GamePlayScene(clicked.level, this.playerData, { state: "moving" }, false) 
+    return gamePlaySceneFor(clicked.level, this.playerData, false)
   }
 }
 
@@ -497,7 +532,6 @@ class ChoosePurchase extends Scene {
     this.marketItem2 = marketItem2
   }
 
-  // TODO: Show currency in this scene
   draw(ctx : Ctx, mouse : MousePos){
     drawSpeechText(ctx, "Escolha um item para negociar e comprar")
 
@@ -506,6 +540,7 @@ class ChoosePurchase extends Scene {
       drawMarketButtons(ctx, this.marketItem1, this.marketItem2, mouse)
 
     drawButton(ctx, itemsButton, mouse)
+    drawCurrency(ctx, this.playerData.currency)
   }
 
   update(_ : number, input : Input){
@@ -520,7 +555,7 @@ class ChoosePurchase extends Scene {
         )
 
     if (nextLevel == null) return this
-    return new GamePlayScene(nextLevel, this.playerData, { state: "moving" }, true)
+    return gamePlaySceneFor(nextLevel, this.playerData, true)
   }
 }
 
