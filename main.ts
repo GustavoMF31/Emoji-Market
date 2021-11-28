@@ -69,6 +69,10 @@ function randomElementSafe<T>(xs : T[]): T | null {
   return randomElement(xs)
 }
 
+function fontForSize(size : number): string {
+  return size + 'px Prompt'
+}
+
 function drawIndicatorShape(ctx : Ctx, x : number, y : number, size : number): void {
   ctx.beginPath()
   ctx.moveTo(x, y)
@@ -90,12 +94,19 @@ function drawIndicator(ctx : Ctx, pos : number) : void {
 
 // Draws the lines representing where the player should stop
 function drawGoalBoundaries(ctx : Ctx, min : number, max : number){
+  // Draw green rectangle
+  ctx.fillStyle = rgbStyle(186, 247, 94)
+  ctx.fillRect(bar.x + bar.width * min        , bar.y,
+               bar.width * (max - min), bar.height)
+
+  // Draw first mark
   ctx.beginPath()
   ctx.moveTo(bar.x + bar.width * min, bar.y)
   ctx.lineTo(bar.x + bar.width * min, bar.y + bar.height)
   ctx.fillStyle = rgbStyle(100, 100, 100)
   ctx.stroke()
 
+  // Draw second mark
   ctx.beginPath()
   ctx.moveTo(bar.x + bar.width * max, bar.y)
   ctx.lineTo(bar.x + bar.width * max, bar.y + bar.height)
@@ -103,17 +114,25 @@ function drawGoalBoundaries(ctx : Ctx, min : number, max : number){
   ctx.stroke()
 }
 
+const gameArea : Rect = {
+  x: 0,
+  y: 0,
+  width: 1080,
+  height: 600,
+}
+
 function drawNegotiatedObject(ctx : Ctx, object : string): void {
   drawCenteredText(ctx, gameArea, object, 120, [0, -1/7])
 }
 
 function drawBuyOrSellText(ctx : Ctx, buyTransaction : boolean): void {
-  drawCenteredText(ctx, gameArea, buyTransaction ? "Comprando" : "Vendendo", 40, [0, -0.4])
+  drawCenteredText(ctx, gameArea, buyTransaction ? "Comprando" : "Vendendo", 40, [0, -0.4375])
 }
 
 function drawLevelData(ctx : Ctx, levelData : LevelData, buyTransaction : boolean): void {
-  drawBar(ctx)
   drawGoalBoundaries(ctx, levelData.goalMin, levelData.goalMax)
+  // Drawing the bar after the goal boundaries ensures the green rectangle stays behind it
+  drawBar(ctx)
   drawNegotiatedObject(ctx, levelData.negotiatedObject)
   drawPriceMarks(ctx, levelData.fullPrice)
   drawBuyOrSellText(ctx, buyTransaction)
@@ -132,7 +151,7 @@ function drawPriceMarks(ctx : Ctx, price : number){
   const distanceBetweenMarks = bar.width / markCount
 
   const height = 18
-  ctx.font = height + 'px serif'
+  ctx.font = fontForSize(height)
   ctx.fillStyle = rgbStyle(0, 0, 0)
   rangeUpTo(markCount).map((i) => {
     const text = Math.floor(price / markCount) * i + coin
@@ -143,38 +162,37 @@ function drawPriceMarks(ctx : Ctx, price : number){
 }
 
 function drawSpeechText(ctx : Ctx, text : string) : void {
-  ctx.font = '48px serif'
+  drawCenteredText(ctx, gameArea, text, 48, [0, 0.4])
+  /*
+  ctx.font = fontForSize(48)
   ctx.fillStyle = rgbStyle(0, 0, 0)
-  ctx.fillText(text, 10, 600)
+  ctx.fillText(text, 20, 600 - 20)
+  */
 }
 
 function drawCurrency(ctx : Ctx, x : number) : void {
-  ctx.font = '30px serif'
+  ctx.font = fontForSize(30)
   ctx.fillStyle = rgbStyle(0, 0, 0)
-  ctx.fillText(x.toString() + " " + coin, 20, 20)
+  ctx.fillText(x + " " + coin, 20, 50)
 }
 
 const marketButton1Rect : Rect = {
-  x: 100,
-  y: 100,
+  x: 160,
+  y: gameArea.height / 2 - 150 - 30,
   width: 300,
   height: 300,
 }
 
 const marketButton2Rect : Rect = {
-  x: 520,
-  y: 100,
+  x: 2 * 160 + 300,
+  y: gameArea.height / 2 - 150 - 30,
   width: 300,
   height: 300,
 }
 
+/*
 function drawMarketButtons(ctx : Ctx, item1 : LevelData, item2 : LevelData,
                            mouse : MousePos): void {
-
-  const button1 = {
-    level: item1,
-    rect: marketButton1Rect,
-  }
 
   const button2 = {
     level: item2,
@@ -183,7 +201,7 @@ function drawMarketButtons(ctx : Ctx, item1 : LevelData, item2 : LevelData,
 
   drawLevelButton(ctx, button1, mouse)
   drawLevelButton(ctx, button2, mouse)
-}
+} */
 
 function drawRect(ctx : Ctx, r : Rect){
   ctx.strokeRect(r.x, r.y, r.width, r.height)
@@ -194,13 +212,6 @@ function isHoveringRect(r : Rect, pos : MousePos): boolean {
 
   return pos.x >= r.x && pos.x <= r.x + r.width 
       && pos.y >= r.y && pos.y <= r.y + r.height
-}
-
-const gameArea : Rect = {
-  x: 0,
-  y: 0,
-  width: 1080,
-  height: 600,
 }
 
 const bar : Rect = {
@@ -381,7 +392,7 @@ function center(r : Rect): [number, number] {
 
 function drawCenteredText(ctx : Ctx, r : Rect, text : string, height : number, offsetPercent : [number, number] = [0, 0]): void {
   const [x, y] = center(r)
-  ctx.font = height + 'px serif'
+  ctx.font = fontForSize(height)
   const width = ctx.measureText(text).width
   ctx.fillStyle = rgbStyle(0, 0, 0)
   ctx.fillText(text, x - width / 2 + offsetPercent[0] * r.width, y + height / 2 + offsetPercent[1] * r.height)
@@ -399,7 +410,7 @@ function drawLevelButton(ctx : Ctx, b : InventoryButton, mouse : MousePos): void
 
 function drawButton(ctx : Ctx, b : Button, mouse : MousePos) : void {
   drawHoverableRect(ctx, b.rect, mouse)
-  drawCenteredText(ctx, b.rect, b.text, 36)
+  drawCenteredText(ctx, b.rect, b.text, 36, [0, -0.15])
 }
 
 function drawHoverableRect(ctx : Ctx, r : Rect, mouse : MousePos): void {
@@ -408,12 +419,23 @@ function drawHoverableRect(ctx : Ctx, r : Rect, mouse : MousePos): void {
   drawRect(ctx, r)
 }
 
+function withSellingBonus(item : LevelData): LevelData {
+  return {
+    indicatorSpeed: item.indicatorSpeed,
+    negotiatedObject: item.negotiatedObject,
+    // 20% bonus when selling.
+    // Should help players get money faster
+    fullPrice : Math.ceil(item.fullPrice * 1.2),
+    goalMin : item.goalMin,
+    goalMax : item.goalMax,
+  }
+}
+
 function inventoryButtons(levels : LevelData[]): InventoryButton[] {
   const buttonSize : number = 150
   const buttonFor : (_ : LevelData, x : number, y : number) => InventoryButton = (item, x, y) => {
     return {
-      text: item.negotiatedObject + " " + item.fullPrice + " " + coin,
-      level: item,
+      level: withSellingBonus(item),
       rect: {
         x: x,
         y: y + 60,
@@ -437,10 +459,10 @@ function head<T>(xs : T[]): T | null {
 }
 
 const topRightRect : Rect = {
-  x: 960,
+  x: 940,
   y: 20,
   height: 40,
-  width: 100,
+  width: 120,
 }
 
 const goBackButton : Button = {
@@ -453,6 +475,8 @@ const itemsButton : Button = {
   rect: topRightRect,
 }
 
+const inventoryCapacity = 30
+
 class BoughtItems extends Scene {
   playerData : PlayerData
   previous : Scene
@@ -463,17 +487,18 @@ class BoughtItems extends Scene {
     this.previous = previous
   }
 
-  // TODO: Think about a max item limit
-  // TODO: Informative message when the inventory is empty
-  // TODO: Include a helpful message that informing about how clicking in an inventory item
-  // makes you sell it
-  // TODO: The "go back" button ends up on top of the sixth item
   draw(ctx : Ctx, mouse : MousePos){
     const buttons = inventoryButtons(this.playerData.inventory)
     // Draw the inventory items
     buttons.map(button => drawLevelButton(ctx, button, mouse))
+    if (this.playerData.inventory.length == 0)
+        drawCenteredText(ctx, gameArea, "Você não tem itens no momento", 20)
+
     // Draw the "go back" button
     drawButton(ctx, goBackButton, mouse)
+
+    ctx.font = fontForSize(36)
+    ctx.fillText("Selecione um item para vendê-lo", 20, 50)
   }
 
   update(_ : number, input : Input): Scene {
@@ -494,7 +519,10 @@ function findLevelIndex(level : LevelData, xs : LevelData[]): number | null {
   return null
 }
 
-function randomChoosePurchaseScene(data : PlayerData){
+function randomChoosePurchaseScene(data : PlayerData): ChoosePurchase {
+  // Prevent the player from grabbing more items than their inventory can hold
+  if (data.inventory.length >= inventoryCapacity) return new ChoosePurchase(data, null, null)
+
   // Only choose between items the player can pay for (and doesn't already have)
   // (Approximate logic, since it assumes the player always buys at full price, which is not the case)
   const purchasableItems = gameItems.filter(x => x.fullPrice <= data.currency
@@ -506,16 +534,53 @@ function randomChoosePurchaseScene(data : PlayerData){
   return new ChoosePurchase(data, item1, item2)
 }
 
-const initialPlayerData = { currency: 1000, inventory: []}
+const initialPlayerData = { currency: 30, inventory: []}
+const play : Button = {
+  text: "Jogar",
+  rect: {
+    x: gameArea.width / 2 - 60,
+    y: gameArea.height / 2 + 60,
+    width: 120,
+    height: 70,
+  }
+}
+
+function replicate<T>(n : number, xs : T[]): T[] {
+  return flatten(rangeUpTo(n-1).map((_) => xs))
+}
+
+function drawEmojiBackground(ctx : Ctx, special : boolean = false): void {
+  const size = 30
+  const objs : string[] = special ?
+      [coin] //, '💵', '💎', '💰', '🤑', '✨', '💲']
+    : gameItems.map((item) => item.negotiatedObject)
+
+  const objsPerRow = Math.ceil(gameArea.width / size)
+  const objsPerCol = Math.ceil(gameArea.height / size)
+  const repeatedObjs = replicate(Math.ceil(objsPerRow * objsPerCol / objs.length), objs)
+  const groups = divideInGroupsOf(objsPerRow, repeatedObjs)
+  groups.map((group, y) => group.map((obj, x) => {
+    ctx.font = fontForSize(22)
+    ctx.fillText(obj, x * size, y * size + size - 6)
+  }))
+  ctx.fillStyle = rgbaStyle(255, 255, 255, 0.5)
+  ctx.fillRect(0, 0, gameArea.width, gameArea.height)
+}
 
 class StartMenu extends Scene {
-
-  draw(ctx : Ctx){
-    drawSpeechText(ctx, "Menu inicial")
+  draw(ctx : Ctx, mouse : MousePos){
+    drawEmojiBackground(ctx)
+    drawCenteredText(ctx, gameArea, "Emoji Market", 80, [0, -0.4])
+    drawCenteredText(ctx, gameArea, "📈", 160, [0, -0.16])
+    // TODO: Unhardcode the win threshold
+    drawCenteredText(ctx, gameArea, "Objetivo: chegar a 10.000 " + coin, 30, [0, 0.25])
+    drawSpeechText(ctx, "Por Gustavo Freire")
+    drawButton(ctx, play, mouse)
   }
 
   update(_ : number, input : Input): Scene {
-    if (!input.spaceBarEvent) return this
+    if (!input.mouseClick) return this
+    if (!isHoveringRect(play.rect, input.mouse)) return this
     return randomChoosePurchaseScene(initialPlayerData)
   }
 }
@@ -533,11 +598,28 @@ class ChoosePurchase extends Scene {
   }
 
   draw(ctx : Ctx, mouse : MousePos){
-    drawSpeechText(ctx, "Escolha um item para negociar e comprar")
+    if (this.marketItem1 != null){
+      const button1 = {
+        level: this.marketItem1,
+        rect: marketButton1Rect,
+      }
+      drawLevelButton(ctx, button1, mouse)
+    }
+    if (this.marketItem2 != null){
+      const button2 = {
+        level: this.marketItem2,
+        rect: marketButton2Rect,
+      }
+      drawLevelButton(ctx, button2, mouse)
+    }
 
-    // TODO: Show a nice message if there is nothing available to buy
-    if (this.marketItem1 != null && this.marketItem2 != null) 
-      drawMarketButtons(ctx, this.marketItem1, this.marketItem2, mouse)
+    // TODO: Custom message for when the player's inventory is full
+    if (this.marketItem1 == null && this.marketItem2 == null){
+      drawCenteredText(ctx, gameArea, "Sem items disponíveis para compra", 30, [0, -0.1])
+      drawCenteredText(ctx, gameArea, "Venda um dos que você adquiriu"   , 30, [0, -0.05])
+    } else {
+      drawSpeechText(ctx, "Escolha um item para negociar e comprar")
+    }
 
     drawButton(ctx, itemsButton, mouse)
     drawCurrency(ctx, this.playerData.currency)
@@ -559,6 +641,16 @@ class ChoosePurchase extends Scene {
   }
 }
 
+const backToTitleScren : Button = {
+  text: "Voltar à tela inicial",
+  rect: {
+    x: gameArea.width / 2 - 175,
+    y: gameArea.height / 2 + 30,
+    width: 350,
+    height: 60,
+  }
+}
+
 class YouWon extends Scene {
   playerData : PlayerData
 
@@ -568,16 +660,20 @@ class YouWon extends Scene {
   }
 
   draw(ctx : Ctx){
-    drawSpeechText(ctx, "Ganhou! " + this.playerData.currency + " 🪙")
+    drawEmojiBackground(ctx, true)
+    drawCenteredText(ctx, gameArea, "Você ganhou!", 80, [0, -0.4])
+    drawButton(ctx, backToTitleScren, mouse)
+    // drawSpeechText(ctx, "Ganhou! " + this.playerData.currency + " " + coin)
   }
 
-  // TODO: Go back to the starting menu with a button
   update(_ : number, input : Input) : Scene {
-    if (input.spaceBarEvent) return new StartMenu()
-    return this
+    if (!input.mouseClick) return this
+    if (!isHoveringRect(backToTitleScren.rect, mouse)) return this
+    return new StartMenu()
   }
 }
 
+// TODO: Make a better YouLost scene
 class YouLost extends Scene {
   playerData : PlayerData
 
@@ -597,8 +693,12 @@ class YouLost extends Scene {
   }
 }
 
-function rgbStyle(r : number, g : number, b : number){
+function rgbStyle(r : number, g : number, b : number): string {
   return 'rgb(' + r + ', ' + g + ', ' + b + ')'
+}
+
+function rgbaStyle(r : number, g : number, b : number, a : number): string {
+  return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + a + ')'
 }
 
 // Returns a float between 0 and 1 specifying the position of the indicator in the bar
@@ -618,6 +718,7 @@ let mouse : MousePos = null
 let mouseClick : boolean = false
 
 let scene : Scene = new StartMenu()
+// let scene : Scene = new YouWon({ currency : 10_100, inventory: []}) // For testing
 function gameLoop(){
   const now = Date.now()
   const dt = now - lastTime
@@ -630,6 +731,7 @@ function gameLoop(){
 
   // Clear the canvas
   ctx.clearRect(0, 0, canvas.width, canvas.height)
+
   // Draw the new scene
   const newScene = scene.update(dt, {
       spaceBarEvent: spaceBarEvent,
