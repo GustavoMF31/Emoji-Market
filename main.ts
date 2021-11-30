@@ -154,7 +154,7 @@ function drawPriceMarks(ctx : Ctx, price : number){
   ctx.font = fontForSize(height)
   ctx.fillStyle = rgbStyle(0, 0, 0)
   rangeUpTo(markCount).map((i) => {
-    const text = Math.floor(price / markCount) * i + coin
+    const text = Math.round(price / markCount * i) + coin
     const width = ctx.measureText(text).width
     ctx.fillText(text, bar.x + i * distanceBetweenMarks - width / 2, bar.y + bar.height + height)
   })
@@ -327,7 +327,6 @@ class GamePlayScene extends Scene {
         case "stopped":
           if (!this.indicatorOnGoal()){
             const newLives = this.livesLeft-1
-            console.log(newLives)
 
             if (newLives <= 0) return this.buyTransaction ?
                 randomChoosePurchaseScene(this.playerData)
@@ -340,7 +339,7 @@ class GamePlayScene extends Scene {
                                      this.buyTransaction, newLives)
           }
 
-          if (this.playerData.currency >= winThreshold) return new YouWon(this.playerData)
+          if (this.playerData.currency >= winThreshold) return new YouWon()
 
           gameItems.sort((x, y) => x.fullPrice - y.fullPrice)
           // Assumes gameItems is not empty
@@ -549,11 +548,13 @@ function replicate<T>(n : number, xs : T[]): T[] {
   return flatten(rangeUpTo(n-1).map((_) => xs))
 }
 
-function drawEmojiBackground(ctx : Ctx, special : boolean = false): void {
+function drawEmojiBackground(ctx : Ctx, objs : string[]): void {
   const size = 30
+  /*
   const objs : string[] = special ?
       [coin] //, '💵', '💎', '💰', '🤑', '✨', '💲']
     : gameItems.map((item) => item.negotiatedObject)
+   */
 
   const objsPerRow = Math.ceil(gameArea.width / size)
   const objsPerCol = Math.ceil(gameArea.height / size)
@@ -567,9 +568,11 @@ function drawEmojiBackground(ctx : Ctx, special : boolean = false): void {
   ctx.fillRect(0, 0, gameArea.width, gameArea.height)
 }
 
+const gameObjectEmojis : string[] = gameItems.map((item) => item.negotiatedObject)
+
 class StartMenu extends Scene {
   draw(ctx : Ctx, mouse : MousePos){
-    drawEmojiBackground(ctx)
+    drawEmojiBackground(ctx, gameObjectEmojis)
     drawCenteredText(ctx, gameArea, "Emoji Market", 80, [0, -0.4])
     drawCenteredText(ctx, gameArea, "📈", 160, [0, -0.16])
     // TODO: Unhardcode the win threshold
@@ -615,7 +618,7 @@ class ChoosePurchase extends Scene {
 
     // TODO: Custom message for when the player's inventory is full
     if (this.marketItem1 == null && this.marketItem2 == null){
-      drawCenteredText(ctx, gameArea, "Sem items disponíveis para compra", 30, [0, -0.1])
+      drawCenteredText(ctx, gameArea, "Sem items disponíveis para compra.", 30, [0, -0.1])
       drawCenteredText(ctx, gameArea, "Venda um dos que você adquiriu"   , 30, [0, -0.05])
     } else {
       drawSpeechText(ctx, "Escolha um item para negociar e comprar")
@@ -652,16 +655,11 @@ const backToTitleScren : Button = {
 }
 
 class YouWon extends Scene {
-  playerData : PlayerData
-
-  constructor(playerData : PlayerData){
-    super()
-    this.playerData = playerData
-  }
 
   draw(ctx : Ctx){
-    drawEmojiBackground(ctx, true)
-    drawCenteredText(ctx, gameArea, "Você ganhou!", 80, [0, -0.4])
+    drawEmojiBackground(ctx, [coin])
+    drawCenteredText(ctx, gameArea, "Você ganhou!", 80, [0, -0.3])
+    drawCenteredText(ctx, gameArea, "Obrigado por jogar", 40, [0, -0.15])
     drawButton(ctx, backToTitleScren, mouse)
     // drawSpeechText(ctx, "Ganhou! " + this.playerData.currency + " " + coin)
   }
@@ -673,7 +671,6 @@ class YouWon extends Scene {
   }
 }
 
-// TODO: Make a better YouLost scene
 class YouLost extends Scene {
   playerData : PlayerData
 
@@ -682,14 +679,17 @@ class YouLost extends Scene {
     this.playerData = playerData
   }
 
-  draw(ctx : Ctx){
-    drawSpeechText(ctx, "Você perdeu! Foi à falência. Sobraram apenas " + this.playerData.currency + " 🪙")
+  draw(ctx : Ctx, mouse : MousePos): void {
+    drawEmojiBackground(ctx, ['📉'])
+    drawCenteredText(ctx, gameArea, "Você foi à falência", 80, [0, -0.3])
+    drawCenteredText(ctx, gameArea, "Sobraram apenas " + this.playerData.currency + coin + "...", 40, [0, -0.15])
+    drawButton(ctx, backToTitleScren, mouse)
   }
 
-  // TODO: Go back to the starting menu with a button
   update(_ : number, input : Input): Scene {
-    if (input.spaceBarEvent) return new StartMenu()
-    return this
+    if (!input.mouseClick) return this
+    if (!isHoveringRect(backToTitleScren.rect, mouse)) return this
+    return new StartMenu()
   }
 }
 
@@ -718,7 +718,9 @@ let mouse : MousePos = null
 let mouseClick : boolean = false
 
 let scene : Scene = new StartMenu()
-// let scene : Scene = new YouWon({ currency : 10_100, inventory: []}) // For testing
+// let scene : Scene = new YouWon() // For testing
+// let scene : Scene = new YouLost({ currency : 10_100, inventory: []}) // For testing
+
 function gameLoop(){
   const now = Date.now()
   const dt = now - lastTime
