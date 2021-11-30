@@ -70,7 +70,7 @@ function randomElementSafe<T>(xs : T[]): T | null {
 }
 
 function fontForSize(size : number): string {
-  return size + 'px Prompt'
+  return size + 'px Prompt, Noto Color Emoji'
 }
 
 function drawIndicatorShape(ctx : Ctx, x : number, y : number, size : number): void {

@@ -13,7 +13,6 @@ type LevelData = {
 
 // Should never be empty, otherwise things will crash
 // (Everything that calls randomElement(gameItems) to be specific)
-// TODO: More items between 0 and 100 coins
 const gameItems : LevelData[] = [
   { indicatorSpeed: 0.7,
     negotiatedObject: "🌹",
