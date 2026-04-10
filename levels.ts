@@ -11,6 +11,7 @@ type LevelData = {
   goalMax : number
 }
 
+// 🌹 ✏️ 💡 🍎 🔨 🎩 🍔 ⚾️ 🏀 🏆 🕣 🛹 👖 🧢 ⛸ 🕶 🐢 📺 🐷 🌲 🐄 🎹 🐎 🤖 🌈 🏎️ 🦄 💎 🏝 🌋
 // Should never be empty, otherwise things will crash
 // (Everything that calls randomElement(gameItems) to be specific)
 const gameItems : LevelData[] = [
